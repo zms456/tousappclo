@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ars } from './api';
 import { Chat, Coupons, Reviews } from './social';
+import { Admin, CsvImport, Promotions, Recover } from './manage';
 
 const values = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
@@ -45,6 +46,7 @@ function Access({ onLogin }: { onLogin: () => void }) {
         <button>Continuar</button>
       </form>
       <p role="status">{msg}</p>
+      <Recover />
     </>
   );
 }
@@ -127,7 +129,9 @@ function Shop() {
         <button>Agregar</button>
       </form>
       <p role="status">{msg}</p>
+      <CsvImport />
       <Coupons />
+      <Promotions />
       <History shop />
     </>
   );
@@ -137,6 +141,8 @@ function App() {
   const [logged, setLogged] = useState(!!localStorage.getItem('token'));
   const [tab, setTab] = useState('Buscar');
   const [slug, setSlug] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => { if (logged) api('/auth/yo').then((u) => setIsAdmin(u.isAdmin)).catch(() => {}); }, [logged]);
   if (!logged) return <><h1>Tousapp</h1><Access onLogin={() => setLogged(true)} /></>;
   const out = async () => {
     await api('/auth/salir', 'POST').catch(() => {});
@@ -146,8 +152,8 @@ function App() {
   return (
     <>
       <h1>Tousapp</h1>
-      <nav>{['Buscar', 'Chat', 'Mis compras', 'Mi comercio'].map((t) => <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}<button onClick={out}>Salir</button></nav>
-      {tab === 'Buscar' ? <Search chatWith={(s) => { setSlug(s); setTab('Chat'); }} /> : tab === 'Chat' ? <Chat slug={slug} /> : tab === 'Mis compras' ? <History shop={false} /> : <Shop />}
+      <nav>{['Buscar', 'Chat', 'Mis compras', 'Mi comercio', ...(isAdmin ? ['Admin'] : [])].map((t) => <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}<button onClick={out}>Salir</button></nav>
+      {tab === 'Buscar' ? <Search chatWith={(s) => { setSlug(s); setTab('Chat'); }} /> : tab === 'Chat' ? <Chat slug={slug} /> : tab === 'Admin' && isAdmin ? <Admin /> : tab === 'Mis compras' ? <History shop={false} /> : <Shop />}
     </>
   );
 }

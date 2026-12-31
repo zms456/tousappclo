@@ -103,6 +103,10 @@ auth.post('/clave', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+auth.get('/yo', session, h(async (_req, res) => {
+  res.json({ isAdmin: res.locals.user.isAdmin });
+}));
+
 auth.post('/salir', session, h(async (_req, res) => {
   await db.session.delete({ where: { tokenHash: res.locals.tokenHash } });
   res.json({ ok: true });
