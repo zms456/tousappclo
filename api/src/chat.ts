@@ -69,3 +69,12 @@ chat.post('/reportes', session, h(async (req, res) => {
   await db.report.create({ data: { reporterId: res.locals.user.id, reportedId: b.userId, reason: b.reason } });
   res.status(201).json({ ok: true });
 }));
+
+chat.get('/conversaciones', session, h(async (_req, res) => {
+  const me: string = res.locals.user.id;
+  const rows: { fromId: string; toId: string }[] = await db.message.findMany({ where: { OR: [{ fromId: me }, { toId: me }] }, orderBy: { createdAt: 'desc' }, take: 500, select: { fromId: true, toId: true } });
+  const contacts: { contactId: string }[] = await db.contact.findMany({ where: { userId: me } });
+  const ids = [...new Set([...rows.map((m) => (m.fromId === me ? m.toId : m.fromId)), ...contacts.map((c) => c.contactId)])];
+  const users: { id: string; phone: string; business: { name: string } | null }[] = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, phone: true, business: { select: { name: true } } } });
+  res.json(ids.flatMap((i) => users.filter((u) => u.id === i).map((u) => ({ id: u.id, name: u.business?.name ?? u.phone }))));
+}));

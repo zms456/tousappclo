@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ars } from './api';
+import { Chat, Coupons, Reviews } from './social';
 
 const values = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
@@ -48,14 +49,15 @@ function Access({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-function Search() {
+function Search({ chatWith }: { chatWith: (slug: string) => void }) {
   const [list, setList] = useState<any[]>([]);
   const [msg, run] = useRun();
   const buy = (p: any, e: FormEvent<HTMLFormElement>) => {
     const v = values(e);
+    const couponId = v.coupon?.trim() || undefined;
     run(() => p.isService
-      ? api('/turnos', 'POST', { productId: p.id, startsAt: new Date(v.date).toISOString() })
-      : api('/pedidos', 'POST', { items: [{ productId: p.id, qty: Number(v.qty) }] }),
+      ? api('/turnos', 'POST', { productId: p.id, startsAt: new Date(v.date).toISOString(), couponId })
+      : api('/pedidos', 'POST', { items: [{ productId: p.id, qty: Number(v.qty) }], couponId }),
       p.isService ? 'Turno reservado' : 'Pedido enviado');
   };
   return (
@@ -70,8 +72,11 @@ function Search() {
           <b>{p.name}</b> · {ars(p.price)} {p.destacado && '⭐'}<br />{p.business.name}
           <form onSubmit={(e) => buy(p, e)}>
             {p.isService ? <input name="date" type="datetime-local" required /> : <input name="qty" type="number" min="1" max="100" defaultValue="1" />}
+            <input name="coupon" placeholder="Código de cupón (opcional)" />
             <button>{p.isService ? 'Reservar' : 'Pedir'}</button>
           </form>
+          <button onClick={() => chatWith(p.business.slug)}>Escribir al comercio</button>
+          <Reviews slug={p.business.slug} />
         </article>
       ))}
     </>
@@ -122,6 +127,7 @@ function Shop() {
         <button>Agregar</button>
       </form>
       <p role="status">{msg}</p>
+      <Coupons />
       <History shop />
     </>
   );
@@ -130,6 +136,7 @@ function Shop() {
 function App() {
   const [logged, setLogged] = useState(!!localStorage.getItem('token'));
   const [tab, setTab] = useState('Buscar');
+  const [slug, setSlug] = useState('');
   if (!logged) return <><h1>Tousapp</h1><Access onLogin={() => setLogged(true)} /></>;
   const out = async () => {
     await api('/auth/salir', 'POST').catch(() => {});
@@ -139,8 +146,8 @@ function App() {
   return (
     <>
       <h1>Tousapp</h1>
-      <nav>{['Buscar', 'Mis compras', 'Mi comercio'].map((t) => <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}<button onClick={out}>Salir</button></nav>
-      {tab === 'Buscar' ? <Search /> : tab === 'Mis compras' ? <History shop={false} /> : <Shop />}
+      <nav>{['Buscar', 'Chat', 'Mis compras', 'Mi comercio'].map((t) => <button key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}<button onClick={out}>Salir</button></nav>
+      {tab === 'Buscar' ? <Search chatWith={(s) => { setSlug(s); setTab('Chat'); }} /> : tab === 'Chat' ? <Chat slug={slug} /> : tab === 'Mis compras' ? <History shop={false} /> : <Shop />}
     </>
   );
 }

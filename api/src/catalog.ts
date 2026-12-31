@@ -65,6 +65,11 @@ catalog.get('/buscar', h(async (req, res) => {
   res.json([...top.map((p) => ({ ...p, destacado: true })), ...rest.filter((p) => !ids.has(p.id))].slice(0, 50));
 }));
 
+catalog.get('/mi-comercio', session, owner, h(async (_req, res) => {
+  const { id, slug } = res.locals.user.business;
+  res.json({ slug, products: await db.product.findMany({ where: { businessId: id }, orderBy: { name: 'asc' } }) });
+}));
+
 catalog.patch('/mi-comercio', session, owner, h(async (req, res) => {
   const data = z.object({ name: z.string().trim().min(2), category: z.string().trim().min(2) }).partial().strict().parse(req.body);
   await db.business.update({ where: { id: res.locals.user.business.id }, data });
