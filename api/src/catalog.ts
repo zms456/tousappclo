@@ -44,8 +44,14 @@ catalog.get('/comercios/:slug', h(async (req, res) => {
 
 catalog.get('/buscar', h(async (req, res) => {
   const { q, ciudad } = z.object({ q: z.string().trim().min(2).max(60), ciudad: z.string().trim().max(60).optional() }).parse(req.query);
-  const results = await db.product.findMany({
+  const promos: { businessId: string; productId: string | null }[] = await db.promotion.findMany({ where: { status: 'ACTIVO', endsAt: { gt: new Date() } } });
+  const boosted = { OR: [
+    { id: { in: promos.flatMap((p) => (p.productId ? [p.productId] : [])) } },
+    { businessId: { in: promos.filter((p) => !p.productId).map((p) => p.businessId) } },
+  ] };
+  const search = (extra: object) => db.product.findMany({
     where: {
+      AND: extra,
       name: { contains: q, mode: 'insensitive' },
       ...(ciudad && { business: { branches: { some: { city: { equals: ciudad, mode: 'insensitive' } } } } }),
     },
@@ -53,7 +59,10 @@ catalog.get('/buscar', h(async (req, res) => {
     orderBy: { name: 'asc' },
     take: 50,
   });
-  res.json(results);
+  const top: { id: string }[] = await search(boosted);
+  const rest: { id: string }[] = await search({});
+  const ids = new Set(top.map((p) => p.id));
+  res.json([...top.map((p) => ({ ...p, destacado: true })), ...rest.filter((p) => !ids.has(p.id))].slice(0, 50));
 }));
 
 catalog.patch('/mi-comercio', session, owner, h(async (req, res) => {

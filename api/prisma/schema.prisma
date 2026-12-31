@@ -102,6 +102,8 @@ model CouponUse {
   @@id([couponId, userId])
 }
 model Promotion {
+  startsAt   DateTime?
+  endsAt     DateTime?
   id         String          @id @default(cuid())
   businessId String
   productId  String?
