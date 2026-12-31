@@ -62,7 +62,8 @@ billing.patch('/admin/comercios/:slug/plan', session, admin, h(async (req, res) 
   if (!shop) return fail(res, 404, 'Comercio no encontrado');
   if (PLANS[plan].price <= PLANS[shop.plan as keyof typeof PLANS].price) return fail(res, 409, 'Solo se puede subir de plan');
   await db.$transaction([
-    db.business.update({ where: { id: shop.id }, data: { plan } }),
+    db.business.update({ where: { id: shop.id }, data: { plan, downgradeTo: null, downgradeAt: null } }),
+    db.product.updateMany({ where: { businessId: shop.id }, data: { archived: false } }),
     db.auditLog.create({ data: { actorId: res.locals.user.id, action: `plan ${shop.id}: ${shop.plan} a ${plan}` } }),
   ]);
   res.json({ ok: true });

@@ -37,7 +37,7 @@ sales.post('/cupones', session, h(async (req, res) => {
 
 sales.post('/pedidos', session, h(async (req, res) => {
   const b = z.object({ items: z.array(z.object({ productId: z.string(), qty: z.number().int().min(1).max(100) })).min(1).max(50), couponId: z.string().optional() }).parse(req.body);
-  const products = await db.product.findMany({ where: { id: { in: b.items.map((i) => i.productId) }, isService: false } });
+  const products = await db.product.findMany({ where: { id: { in: b.items.map((i) => i.productId) }, isService: false, archived: false } });
   const items = b.items.flatMap((i) => {
     const p = products.find((x: { id: string }) => x.id === i.productId);
     return p ? [{ productId: p.id, name: p.name, price: Number(p.price), qty: i.qty }] : [];
@@ -75,7 +75,7 @@ sales.patch('/pedidos/:id', session, h(async (req, res) => {
 
 sales.post('/turnos', session, h(async (req, res) => {
   const b = z.object({ productId: z.string(), startsAt: future, couponId: z.string().optional() }).parse(req.body);
-  const p = await db.product.findFirst({ where: { id: b.productId, isService: true }, include: { business: true } });
+  const p = await db.product.findFirst({ where: { id: b.productId, isService: true, archived: false }, include: { business: true } });
   if (!p) return fail(res, 404, 'Servicio no encontrado');
   if (p.businessId === mine(res)) return fail(res, 400, 'No podés reservar en tu propio comercio');
   const userId: string = res.locals.user.id;

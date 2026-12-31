@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ars } from './api';
+import { Plan } from './plan';
 import { Chat, Coupons, Reviews } from './social';
 import { Admin, CsvImport, Promotions, Recover } from './manage';
 
@@ -132,6 +133,7 @@ function Shop() {
       <CsvImport />
       <Coupons />
       <Promotions />
+      <Plan />
       <History shop />
     </>
   );

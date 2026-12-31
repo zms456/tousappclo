@@ -21,7 +21,7 @@ const product = z.object({
 
 async function addProducts(shop: { id: string; plan: keyof typeof PLANS }, items: z.infer<typeof product>[]) {
   return db.$transaction(async (tx) => {
-    const count = await tx.product.count({ where: { businessId: shop.id } });
+    const count = await tx.product.count({ where: { businessId: shop.id, archived: false } });
     const room = Math.max(0, PLANS[shop.plan].products - count);
     const accepted = items.slice(0, Math.min(room, items.length));
     if (accepted.length) await tx.product.createMany({ data: accepted.map((p) => ({ ...p, businessId: shop.id })) });
@@ -35,7 +35,7 @@ catalog.get('/comercios/:slug', h(async (req, res) => {
     select: {
       name: true, category: true, slug: true,
       branches: { select: { address: true, city: true } },
-      products: { select: { id: true, name: true, price: true, isService: true }, orderBy: { name: 'asc' } },
+      products: { where: { archived: false }, select: { id: true, name: true, price: true, isService: true }, orderBy: { name: 'asc' } },
     },
   });
   if (!shop) return res.status(404).json({ error: 'Comercio no encontrado' });
@@ -52,6 +52,7 @@ catalog.get('/buscar', h(async (req, res) => {
   const search = (extra: object) => db.product.findMany({
     where: {
       AND: extra,
+      archived: false,
       name: { contains: q, mode: 'insensitive' },
       ...(ciudad && { business: { branches: { some: { city: { equals: ciudad, mode: 'insensitive' } } } } }),
     },
@@ -67,7 +68,7 @@ catalog.get('/buscar', h(async (req, res) => {
 
 catalog.get('/mi-comercio', session, owner, h(async (_req, res) => {
   const { id, slug } = res.locals.user.business;
-  res.json({ slug, products: await db.product.findMany({ where: { businessId: id }, orderBy: { name: 'asc' } }) });
+  res.json({ slug, products: await db.product.findMany({ where: { businessId: id, archived: false }, orderBy: { name: 'asc' } }) });
 }));
 
 catalog.patch('/mi-comercio', session, owner, h(async (req, res) => {
