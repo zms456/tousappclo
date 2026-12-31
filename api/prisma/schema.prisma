@@ -76,6 +76,8 @@ model Order {
   status     OrderStatus @default(PENDIENTE)
   total      Decimal     @db.Decimal(12, 2)
   createdAt  DateTime    @default(now())
+  couponId   String?
+  items      OrderItem[]
 }
 model Appointment {
   id         String            @id @default(cuid())
@@ -84,12 +86,15 @@ model Appointment {
   productId  String
   startsAt   DateTime
   status     AppointmentStatus @default(AGENDADO)
+  price      Decimal           @db.Decimal(12, 2)
+  couponId   String?
 }
 model Coupon {
   id         String   @id @default(cuid())
   businessId String
   percent    Int
   expiresAt  DateTime
+  productIds String[]
 }
 model CouponUse {
   couponId String
@@ -131,4 +136,22 @@ model OtpCode {
   attempts  Int      @default(0)
   sentAt    DateTime @default(now())
   @@id([userId, channel])
+}
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id])
+  productId String
+  name      String
+  price     Decimal @db.Decimal(12, 2)
+  qty       Int
+}
+model Review {
+  id         String   @id @default(cuid())
+  userId     String
+  businessId String
+  rating     Int
+  comment    String
+  createdAt  DateTime @default(now())
+  @@unique([userId, businessId])
 }

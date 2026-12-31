@@ -29,3 +29,11 @@ export const APPOINTMENT_NEXT: Record<AppointmentStatus, AppointmentStatus[]> = 
 export const buyerCanCancelOrder = (s: OrderStatus) => s === 'PENDIENTE';
 export const buyerCanChangeAppointment = (s: AppointmentStatus, start: Date, now = new Date()) =>
   s === 'AGENDADO' && start.getTime() - now.getTime() >= 3 * 3600_000;
+
+export function totalWithCoupon(items: { productId: string; price: number; qty: number }[], percent = 0, productIds: string[] = []) {
+  const cents = items.reduce((sum, i) => {
+    const line = Math.round(i.price * 100) * i.qty;
+    return sum + (productIds.includes(i.productId) ? Math.round((line * (100 - percent)) / 100) : line);
+  }, 0);
+  return cents / 100;
+}
