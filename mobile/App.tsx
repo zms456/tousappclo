@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import { io } from 'socket.io-client';
+import { History } from './history';
 
 const BASE = process.env.EXPO_PUBLIC_API ?? '';
 
@@ -53,6 +54,12 @@ function Search({ write }: { write: (slug: string) => void }) {
   const [list, setList] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
   const show = (e: Error) => setMsg(e.message);
+  const [when, setWhen] = useState('');
+  const reserve = (productId: string) => {
+    const date = new Date(when.trim().replace(' ', 'T') + ':00-03:00');
+    if (isNaN(date.getTime())) return setMsg('Escribí la fecha así: 2027-01-15 14:30');
+    api('/turnos', 'POST', { productId, startsAt: date.toISOString() }).then(() => setMsg('Turno reservado')).catch(show);
+  };
   const search = () => api(`/buscar?q=${encodeURIComponent(q)}`).then((r) => { setList(r); setMsg(r.length ? '' : 'Sin resultados'); }).catch(show);
   const order = (productId: string) => api('/pedidos', 'POST', { items: [{ productId, qty: 1 }] }).then(() => setMsg('Pedido enviado')).catch(show);
   return (
@@ -63,6 +70,10 @@ function Search({ write }: { write: (slug: string) => void }) {
       <FlatList data={list} keyExtractor={(p) => p.id} renderItem={({ item: p }) => (
         <View style={card}>
           <Text>{p.name} · ${p.price} · {p.business.name}</Text>
+          {p.isService && <>
+            <TextInput style={input} placeholder="AAAA-MM-DD HH:MM" onChangeText={setWhen} />
+            <Button title="Reservar turno" onPress={() => reserve(p.id)} />
+          </>}
           {!p.isService && <Button title="Pedir 1" onPress={() => order(p.id)} />}
           <Button title="Escribir al comercio" onPress={() => write(p.business.slug)} />
         </View>
@@ -119,7 +130,7 @@ function Chat({ slug }: { slug: string }) {
 
 export default function App() {
   const { token, set } = useSession();
-  const [tab, setTab] = useState<'buscar' | 'chat'>('buscar');
+  const [tab, setTab] = useState<'buscar' | 'compras' | 'chat'>('buscar');
   const [slug, setSlug] = useState('');
   useEffect(() => { SecureStore.getItemAsync('token').then((t) => t && set(t)); }, []);
   const logout = () => api('/auth/salir', 'POST').catch(() => {}).finally(() => set(null));
@@ -130,10 +141,11 @@ export default function App() {
         {!token ? <Login /> : <>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
             <Button title="Buscar" onPress={() => setTab('buscar')} />
+            <Button title="Mis compras" onPress={() => setTab('compras')} />
             <Button title="Chat" onPress={() => { setSlug(''); setTab('chat'); }} />
             <Button title="Salir" onPress={logout} />
           </View>
-          {tab === 'buscar' ? <Search write={(s) => { setSlug(s); setTab('chat'); }} /> : <Chat key={slug} slug={slug} />}
+          {tab === 'compras' ? <History api={api} /> : tab === 'buscar' ? <Search write={(s) => { setSlug(s); setTab('chat'); }} /> : <Chat key={slug} slug={slug} />}
         </>}
       </SafeAreaView>
     </SafeAreaProvider>
