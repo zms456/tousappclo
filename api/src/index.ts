@@ -5,6 +5,7 @@ import { catalog } from './catalog';
 import { sales } from './sales';
 import { chat } from './chat';
 import { billing } from './billing';
+import { geo } from './geo';
 import { downgrade, applyDowngrades } from './downgrade';
 import { rateLimit } from './limits';
 import { promotionPrice } from '../../shared/rules';
@@ -26,6 +27,7 @@ app.use('/api', catalog);
 app.use('/api', sales);
 app.use('/api', chat);
 app.use('/api', billing);
+app.use('/api', geo);
 app.use('/api', downgrade);
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (err instanceof ZodError) return void res.status(400).json({ error: 'Datos inválidos' });

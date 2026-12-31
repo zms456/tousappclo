@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ars } from './api';
 import { Plan } from './plan';
+import { Nearby, SetLocation } from './map';
 import { Chat, Coupons, Reviews } from './social';
 import { Admin, CsvImport, Promotions, Recover } from './manage';
 
@@ -55,6 +56,7 @@ function Access({ onLogin }: { onLogin: () => void }) {
 function Search({ chatWith }: { chatWith: (slug: string) => void }) {
   const [list, setList] = useState<any[]>([]);
   const [msg, run] = useRun();
+  const [term, setTerm] = useState('');
   const buy = (p: any, e: FormEvent<HTMLFormElement>) => {
     const v = values(e);
     const couponId = v.coupon?.trim() || undefined;
@@ -65,11 +67,12 @@ function Search({ chatWith }: { chatWith: (slug: string) => void }) {
   };
   return (
     <>
-      <form onSubmit={(e) => { const { q } = values(e); run(async () => setList(await api(`/buscar?q=${encodeURIComponent(q)}`)), ''); }}>
+      <form onSubmit={(e) => { const { q } = values(e); setTerm(q); run(async () => setList(await api(`/buscar?q=${encodeURIComponent(q)}`)), ''); }}>
         <input name="q" placeholder="¿Qué buscás?" minLength={2} required />
         <button>Buscar</button>
       </form>
       <p role="status">{msg}</p>
+      {term && <Nearby q={term} />}
       {list.map((p) => (
         <article key={p.id}>
           <b>{p.name}</b> · {ars(p.price)} {p.destacado && '⭐'}<br />{p.business.name}
@@ -134,6 +137,7 @@ function Shop() {
       <Coupons />
       <Promotions />
       <Plan />
+      <SetLocation />
       <History shop />
     </>
   );
