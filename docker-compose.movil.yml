@@ -1,0 +1,4 @@
+# Solo desarrollo: expone la API por HTTP en la red local
+services:
+  api:
+    ports: ["3001:3000"]
