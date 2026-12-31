@@ -1,0 +1,208 @@
+diff --git a/api/prisma/schema.prisma b/api/prisma/schema.prisma
+index 34281eb..f156299 100644
+--- a/api/prisma/schema.prisma
++++ b/api/prisma/schema.prisma
+@@ -43,6 +43,7 @@ model User {
+   business        Business?
+ }
+ model Business {
++  autoReply   String?
+   downgradeTo Plan?
+   downgradeAt DateTime?
+   id       String   @id @default(cuid())
+@@ -178,6 +179,7 @@ model Report {
+   createdAt  DateTime @default(now())
+ }
+ model Message {
++  auto      Boolean  @default(false)
+   photo     String?
+   id        String   @id @default(cuid())
+   fromId    String
+diff --git a/api/src/chat.ts b/api/src/chat.ts
+index 306df2f..15d4593 100644
+--- a/api/src/chat.ts
++++ b/api/src/chat.ts
+@@ -6,6 +6,7 @@ import { z } from 'zod';
+ import { db, session } from './auth';
+ import { encrypt, decrypt } from './cipher';
+ import { notify } from './realtime';
++import { autoReply } from './notices';
+ 
+ export const chat = Router();
+ 
+@@ -53,6 +54,13 @@ chat.get('/fotos/:id', session, h(async (req, res) => {
+   res.set('X-Content-Type-Options', 'nosniff').type(m.photo!).send(Buffer.from(data, 'base64'));
+ }));
+ 
++chat.put('/mi-comercio/respuesta', session, h(async (req, res) => {
++  if (!res.locals.user.business) return fail(res, 403, 'Necesitás una cuenta de comercio');
++  const { text } = z.object({ text: z.string().trim().max(500) }).parse(req.body);
++  await db.business.update({ where: { id: res.locals.user.business.id }, data: { autoReply: text || null } });
++  res.json({ ok: true });
++}));
++
+ // Compara los números y no guarda los de personas sin cuenta.
+ chat.post('/contactos/sincronizar', session, h(async (req, res) => {
+   const { phones } = z.object({ phones: z.array(z.string().regex(/^\+\d{8,15}$/)).max(1000) }).parse(req.body);
+@@ -80,6 +88,7 @@ chat.post('/mensajes', session, h(async (req, res) => {
+   if (!(await canWrite(me, to))) return fail(res, 403, 'No podés escribir a este usuario');
+   const msg = await db.message.create({ data: { fromId: me, toId: to, body: encrypt(b.text, `${me}:${to}`) } });
+   notify(to, me);
++  await autoReply(to, me).catch(() => console.error('Falló la respuesta automática'));
+   res.status(201).json({ id: msg.id, to });
+ }));
+ 
+diff --git a/api/src/downgrade.ts b/api/src/downgrade.ts
+index 63c9d60..0b21a60 100644
+--- a/api/src/downgrade.ts
++++ b/api/src/downgrade.ts
+@@ -2,6 +2,7 @@ import { Router, RequestHandler } from 'express';
+ import { z } from 'zod';
+ import { db, session } from './auth';
+ import { pickRandom } from './limits';
++import { autoMessage, when } from './notices';
+ import { PLANS } from '../../shared/rules';
+ 
+ export const downgrade = Router();
+@@ -42,6 +43,7 @@ export async function applyDowngrades(now = new Date()) {
+   const due: { id: string; downgradeTo: 'GRATIS' | 'STARTER' }[] = await db.business.findMany({ where: { downgradeAt: { lte: now }, downgradeTo: { not: null } } });
+   for (const shop of due) {
+     const limits = PLANS[shop.downgradeTo];
++    const cancelled: { buyerId: string; startsAt: Date }[] = [];
+     await db.$transaction(async (tx) => {
+       const claimed = await tx.business.updateMany({ where: { id: shop.id, downgradeAt: { lte: now } }, data: { plan: shop.downgradeTo, downgradeTo: null, downgradeAt: null } });
+       if (!claimed.count) return;
+@@ -64,8 +66,10 @@ export async function applyDowngrades(now = new Date()) {
+           const keep = new Set(pickRandom(ids, limits.bookingsPerMonth));
+           return ids.filter((i) => !keep.has(i));
+         });
++        cancelled.push(...(await tx.appointment.findMany({ where: { id: { in: drop } }, select: { buyerId: true, startsAt: true } })));
+         await tx.appointment.updateMany({ where: { id: { in: drop } }, data: { status: 'CANCELADO' } });
+       }
+     });
++    for (const a of cancelled) await autoMessage(shop.id, a.buyerId, `Se canceló tu turno del ${when(a.startsAt)}. Podés reprogramarlo.`);
+   }
+ }
+diff --git a/api/src/e2e.ts b/api/src/e2e.ts
+index e2c7309..e7bf9d5 100644
+--- a/api/src/e2e.ts
++++ b/api/src/e2e.ts
+@@ -88,7 +88,17 @@ async function main() {
+       await call(b.token, 'POST', '/mensajes', { slug, text: 'Hola' }, 201);
+       assert.equal((await call(a.token, 'GET', `/mensajes/${b.id}`))[0].text, 'Hola');
+     });
+-    await step('foto en el chat', async () => {
++    await step('respuesta automática y aviso de cancelación', async () => {
++    await call(a.token, 'PUT', '/mi-comercio/respuesta', { text: 'Ya te respondemos' });
++    await call(b.token, 'POST', '/mensajes', { slug, text: 'Consulta' }, 201);
++    await call(b.token, 'POST', '/mensajes', { slug, text: 'Otra' }, 201);
++    const t = await call(b.token, 'POST', '/turnos', { productId: service, startsAt: new Date(Date.now() + 3 * 864e5).toISOString() }, 201);
++    await call(a.token, 'PATCH', `/turnos/${t.id}`, { status: 'CANCELADO' });
++    const texts: string[] = (await call(b.token, 'GET', `/mensajes/${a.id}`)).map((m: any) => m.text);
++    assert.equal(texts.filter((x) => x === 'Ya te respondemos').length, 1);
++    assert.ok(texts.some((x) => x.startsWith('Cancelamos tu turno')));
++  });
++  await step('foto en el chat', async () => {
+     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+     const res = await fetch(`http://localhost:3000/api/mensajes/${a.id}/foto`, { method: 'POST', headers: { Authorization: `Bearer ${b.token}`, 'Content-Type': 'image/png' }, body: png });
+     assert.equal(res.status, 201);
+diff --git a/api/src/notices.ts b/api/src/notices.ts
+new file mode 100644
+index 0000000..a76f4c2
+--- /dev/null
++++ b/api/src/notices.ts
+@@ -0,0 +1,23 @@
++import { db } from './auth';
++import { encrypt } from './cipher';
++import { notify } from './realtime';
++
++// Mensaje automático del comercio. Un fallo acá no deshace la acción que lo originó.
++export async function autoMessage(businessId: string, to: string, text: string) {
++  try {
++    const shop = await db.business.findUnique({ where: { id: businessId } });
++    if (!shop || (await db.block.count({ where: { OR: [{ userId: to, blockedId: shop.ownerId }, { userId: shop.ownerId, blockedId: to }] } }))) return;
++    await db.message.create({ data: { fromId: shop.ownerId, toId: to, auto: true, body: encrypt(text, `${shop.ownerId}:${to}`) } });
++    notify(to, shop.ownerId);
++  } catch { console.error('No se pudo enviar un aviso'); }
++}
++
++export const when = (d: Date) => d.toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' });
++
++// Como máximo una respuesta automática cada 12 horas por persona
++export async function autoReply(ownerId: string, to: string) {
++  const shop = await db.business.findUnique({ where: { ownerId } });
++  if (!shop?.autoReply) return;
++  const recent = await db.message.count({ where: { fromId: ownerId, toId: to, auto: true, createdAt: { gt: new Date(Date.now() - 12 * 3600_000) } } });
++  if (!recent) await autoMessage(shop.id, to, shop.autoReply);
++}
+diff --git a/api/src/sales.ts b/api/src/sales.ts
+index 79324b6..93a97d0 100644
+--- a/api/src/sales.ts
++++ b/api/src/sales.ts
+@@ -1,6 +1,7 @@
+ import { Router, Request, Response, RequestHandler } from 'express';
+ import { z } from 'zod';
+ import { db, session } from './auth';
++import { autoMessage, when } from './notices';
+ import { PLANS, ORDER_NEXT, APPOINTMENT_NEXT, buyerCanCancelOrder, buyerCanChangeAppointment, totalWithCoupon } from '../../shared/rules';
+ 
+ export const sales = Router();
+@@ -76,6 +77,7 @@ sales.patch('/pedidos/:id', session, h(async (req, res) => {
+   if (!allowed) return fail(res, 409, 'Ese cambio no está permitido');
+   const r = await db.order.updateMany({ where: { id: order.id, status: order.status }, data: { status } });
+   if (!r.count) return fail(res, 409, 'El pedido cambió, volvé a consultarlo');
++  if (isShop && status === 'CANCELADO') await autoMessage(order.businessId, order.buyerId, 'Cancelamos tu pedido. Escribinos si tenés dudas.');
+   res.json({ ok: true });
+ }));
+ 
+@@ -125,6 +127,7 @@ sales.patch('/turnos/:id', session, h(async (req, res) => {
+   }, { isolationLevel: 'Serializable' });
+   if (!r) return fail(res, 409, 'Ese horario ya está reservado');
+   if (!r.count) return fail(res, 409, 'El turno cambió, volvé a consultarlo');
++  if (isShop && b.status === 'CANCELADO') await autoMessage(a.businessId, a.buyerId, `Cancelamos tu turno del ${when(a.startsAt)}. Podés reservar otro horario.`);
+   res.json({ ok: true });
+ }));
+ 
+diff --git a/web/src/main.tsx b/web/src/main.tsx
+index fb35c3f..423755f 100644
+--- a/web/src/main.tsx
++++ b/web/src/main.tsx
+@@ -4,7 +4,7 @@ import { api, ars } from './api';
+ import { Plan } from './plan';
+ import { Nearby, SetLocation } from './map';
+ import { Chat, Coupons, Reviews } from './social';
+-import { Admin, CsvImport, Promotions, Recover } from './manage';
++import { Admin, AutoReply, CsvImport, Promotions, Recover } from './manage';
+ 
+ const values = (e: FormEvent<HTMLFormElement>) => {
+   e.preventDefault();
+@@ -136,6 +136,7 @@ function Shop() {
+       <CsvImport />
+       <Coupons />
+       <Promotions />
++      <AutoReply />
+       <Plan />
+       <SetLocation />
+       <History shop />
+diff --git a/web/src/manage.tsx b/web/src/manage.tsx
+index 69ac618..ac74a42 100644
+--- a/web/src/manage.tsx
++++ b/web/src/manage.tsx
+@@ -94,3 +94,17 @@ export function Admin() {
+     </>
+   );
+ }
++
++export function AutoReply() {
++  const { msg, setMsg, run } = useRun();
++  return (
++    <>
++      <h3>Respuesta automática del chat</h3>
++      <form onSubmit={(e) => { const f = data(e); run(async () => { await api('/mi-comercio/respuesta', 'PUT', { text: f.get('text') }); setMsg('Guardado'); }); }}>
++        <input name="text" maxLength={500} placeholder="Ej.: Gracias, respondemos a la brevedad (vacío la desactiva)" />
++        <button>Guardar</button>
++      </form>
++      <p role="status">{msg}</p>
++    </>
++  );
++}
