@@ -18,6 +18,12 @@ async function findCoupon(id: string | undefined, businessId: string, userId: st
   return c && !used ? c : false;
 }
 
+// Sin duración definida por servicio, cada turno ocupa 30 minutos
+const overlapping = (businessId: string, start: Date, exceptId?: string) => ({
+  businessId, status: 'AGENDADO' as const, ...(exceptId && { id: { not: exceptId } }),
+  startsAt: { gt: new Date(start.getTime() - 30 * 60_000), lt: new Date(start.getTime() + 30 * 60_000) },
+});
+
 // Mes calendario de Argentina (UTC-3)
 function monthRange(date: Date) {
   const local = new Date(date.getTime() - 3 * 3600_000);
@@ -83,11 +89,13 @@ sales.post('/turnos', session, h(async (req, res) => {
   if (coupon === false) return fail(res, 400, 'Cupón no disponible');
   const price = totalWithCoupon([{ productId: p.id, price: Number(p.price), qty: 1 }], coupon?.percent, coupon?.productIds);
   const created = await db.$transaction(async (tx) => {
+    if (await tx.appointment.count({ where: overlapping(p.businessId, b.startsAt) })) return 'ocupado' as const;
     const count = await tx.appointment.count({ where: { businessId: p.businessId, status: { not: 'CANCELADO' }, startsAt: monthRange(b.startsAt) } });
     if (count >= PLANS[p.business.plan as keyof typeof PLANS].bookingsPerMonth) return null;
     if (coupon) await tx.couponUse.create({ data: { couponId: coupon.id, userId } });
     return tx.appointment.create({ data: { buyerId: userId, businessId: p.businessId, productId: p.id, startsAt: b.startsAt, price, couponId: coupon?.id } });
   }, { isolationLevel: 'Serializable' });
+  if (created === 'ocupado') return fail(res, 409, 'Ese horario ya está reservado');
   if (!created) return fail(res, 409, 'El comercio no tiene más turnos ese mes');
   res.status(201).json({ id: created.id, price });
 }));
@@ -111,7 +119,11 @@ sales.patch('/turnos/:id', session, h(async (req, res) => {
     // Cambiar de mes saltearía el límite del plan
     if (b.startsAt && monthRange(b.startsAt).gte.getTime() !== monthRange(a.startsAt).gte.getTime()) return fail(res, 409, 'Para otro mes, cancelá y reservá de nuevo');
   }
-  const r = await db.appointment.updateMany({ where: { id: a.id, status: a.status }, data: b });
+  const r = await db.$transaction(async (tx) => {
+    if (b.startsAt && (await tx.appointment.count({ where: overlapping(a.businessId, b.startsAt, a.id) }))) return null;
+    return tx.appointment.updateMany({ where: { id: a.id, status: a.status }, data: b });
+  }, { isolationLevel: 'Serializable' });
+  if (!r) return fail(res, 409, 'Ese horario ya está reservado');
   if (!r.count) return fail(res, 409, 'El turno cambió, volvé a consultarlo');
   res.json({ ok: true });
 }));

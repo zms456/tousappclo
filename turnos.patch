@@ -1,0 +1,100 @@
+diff --git a/.dockerignore b/.dockerignore
+index cb13ca3..ada3136 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -1,3 +1,4 @@
+ **/node_modules
+ .env
+-.git
+\ No newline at end of file
++.git
++backups
+diff --git a/.gitignore b/.gitignore
+index 8f00ef2..5542037 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,3 +1,4 @@
+ node_modules
+ .env
+-dist
+\ No newline at end of file
++dist
++backups
+diff --git a/api/src/e2e.ts b/api/src/e2e.ts
+index eb10e98..ec8d4c0 100644
+--- a/api/src/e2e.ts
++++ b/api/src/e2e.ts
+@@ -79,7 +79,9 @@ async function main() {
+       await call(b.token, 'POST', `/comercios/${slug}/resenas`, { rating: 5 }, 201);
+     });
+     await step('turno', async () => {
+-      const t = await call(b.token, 'POST', '/turnos', { productId: service, startsAt: new Date(Date.now() + 2 * 864e5).toISOString() }, 201);
++      const startsAt = new Date(Date.now() + 2 * 864e5).toISOString();
++      const t = await call(b.token, 'POST', '/turnos', { productId: service, startsAt }, 201);
++      await call(b.token, 'POST', '/turnos', { productId: service, startsAt }, 409);
+       await call(b.token, 'PATCH', `/turnos/${t.id}`, { status: 'CANCELADO' });
+     });
+     await step('chat cifrado', async () => {
+diff --git a/api/src/sales.ts b/api/src/sales.ts
+index 583db00..79324b6 100644
+--- a/api/src/sales.ts
++++ b/api/src/sales.ts
+@@ -18,6 +18,12 @@ async function findCoupon(id: string | undefined, businessId: string, userId: st
+   return c && !used ? c : false;
+ }
+ 
++// Sin duración definida por servicio, cada turno ocupa 30 minutos
++const overlapping = (businessId: string, start: Date, exceptId?: string) => ({
++  businessId, status: 'AGENDADO' as const, ...(exceptId && { id: { not: exceptId } }),
++  startsAt: { gt: new Date(start.getTime() - 30 * 60_000), lt: new Date(start.getTime() + 30 * 60_000) },
++});
++
+ // Mes calendario de Argentina (UTC-3)
+ function monthRange(date: Date) {
+   const local = new Date(date.getTime() - 3 * 3600_000);
+@@ -83,11 +89,13 @@ sales.post('/turnos', session, h(async (req, res) => {
+   if (coupon === false) return fail(res, 400, 'Cupón no disponible');
+   const price = totalWithCoupon([{ productId: p.id, price: Number(p.price), qty: 1 }], coupon?.percent, coupon?.productIds);
+   const created = await db.$transaction(async (tx) => {
++    if (await tx.appointment.count({ where: overlapping(p.businessId, b.startsAt) })) return 'ocupado' as const;
+     const count = await tx.appointment.count({ where: { businessId: p.businessId, status: { not: 'CANCELADO' }, startsAt: monthRange(b.startsAt) } });
+     if (count >= PLANS[p.business.plan as keyof typeof PLANS].bookingsPerMonth) return null;
+     if (coupon) await tx.couponUse.create({ data: { couponId: coupon.id, userId } });
+     return tx.appointment.create({ data: { buyerId: userId, businessId: p.businessId, productId: p.id, startsAt: b.startsAt, price, couponId: coupon?.id } });
+   }, { isolationLevel: 'Serializable' });
++  if (created === 'ocupado') return fail(res, 409, 'Ese horario ya está reservado');
+   if (!created) return fail(res, 409, 'El comercio no tiene más turnos ese mes');
+   res.status(201).json({ id: created.id, price });
+ }));
+@@ -111,7 +119,11 @@ sales.patch('/turnos/:id', session, h(async (req, res) => {
+     // Cambiar de mes saltearía el límite del plan
+     if (b.startsAt && monthRange(b.startsAt).gte.getTime() !== monthRange(a.startsAt).gte.getTime()) return fail(res, 409, 'Para otro mes, cancelá y reservá de nuevo');
+   }
+-  const r = await db.appointment.updateMany({ where: { id: a.id, status: a.status }, data: b });
++  const r = await db.$transaction(async (tx) => {
++    if (b.startsAt && (await tx.appointment.count({ where: overlapping(a.businessId, b.startsAt, a.id) }))) return null;
++    return tx.appointment.updateMany({ where: { id: a.id, status: a.status }, data: b });
++  }, { isolationLevel: 'Serializable' });
++  if (!r) return fail(res, 409, 'Ese horario ya está reservado');
+   if (!r.count) return fail(res, 409, 'El turno cambió, volvé a consultarlo');
+   res.json({ ok: true });
+ }));
+diff --git a/scripts/backup.sh b/scripts/backup.sh
+new file mode 100644
+index 0000000..6779af9
+--- /dev/null
++++ b/scripts/backup.sh
+@@ -0,0 +1,13 @@
++#!/bin/sh
++# Respaldo de la base. Copiar la carpeta de salida fuera del servidor.
++set -eu
++cd "$(dirname "$0")/.."
++umask 077
++mkdir -p backups
++file="backups/tousapp-$(date +%Y%m%d-%H%M).dump"
++docker compose exec -T db pg_dump -U tousapp -Fc tousapp > "$file.tmp"
++# Comprueba que el archivo se pueda leer antes de darlo por bueno
++docker compose exec -T db pg_restore --list < "$file.tmp" > /dev/null
++mv "$file.tmp" "$file"
++find backups -name 'tousapp-*.dump' -mtime +14 -delete
++echo "Respaldo creado: $file"

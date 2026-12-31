@@ -79,7 +79,9 @@ async function main() {
       await call(b.token, 'POST', `/comercios/${slug}/resenas`, { rating: 5 }, 201);
     });
     await step('turno', async () => {
-      const t = await call(b.token, 'POST', '/turnos', { productId: service, startsAt: new Date(Date.now() + 2 * 864e5).toISOString() }, 201);
+      const startsAt = new Date(Date.now() + 2 * 864e5).toISOString();
+      const t = await call(b.token, 'POST', '/turnos', { productId: service, startsAt }, 201);
+      await call(b.token, 'POST', '/turnos', { productId: service, startsAt }, 409);
       await call(b.token, 'PATCH', `/turnos/${t.id}`, { status: 'CANCELADO' });
     });
     await step('chat cifrado', async () => {
