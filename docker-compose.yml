@@ -8,6 +8,7 @@ services:
   api:
     build: .
     restart: unless-stopped
+    volumes: ["fotos:/data/fotos"]
     environment:
       DATABASE_URL: postgresql://tousapp:${POSTGRES_PASSWORD}@db:5432/tousapp
       MESSAGE_KEY: "${MESSAGE_KEY:-}"
@@ -21,4 +22,4 @@ services:
     healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tousapp"], interval: 5s, retries: 10 }
   redis:
     image: redis:7
-volumes: { db_data: {}, caddy_data: {} }
+volumes: { db_data: {}, caddy_data: {}, fotos: {} }

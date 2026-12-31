@@ -178,6 +178,7 @@ model Report {
   createdAt  DateTime @default(now())
 }
 model Message {
+  photo     String?
   id        String   @id @default(cuid())
   fromId    String
   toId      String

@@ -88,7 +88,15 @@ async function main() {
       await call(b.token, 'POST', '/mensajes', { slug, text: 'Hola' }, 201);
       assert.equal((await call(a.token, 'GET', `/mensajes/${b.id}`))[0].text, 'Hola');
     });
-    await step('mapa', async () => {
+    await step('foto en el chat', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const res = await fetch(`http://localhost:3000/api/mensajes/${a.id}/foto`, { method: 'POST', headers: { Authorization: `Bearer ${b.token}`, 'Content-Type': 'image/png' }, body: png });
+    assert.equal(res.status, 201);
+    const { id } = (await res.json()) as { id: string };
+    const got = await fetch(`http://localhost:3000/api/fotos/${id}`, { headers: { Authorization: `Bearer ${a.token}` } });
+    assert.deepEqual(Buffer.from(await got.arrayBuffer()), png);
+  });
+  await step('mapa', async () => {
       await call(a.token, 'PUT', '/mi-comercio/ubicacion', { lat: -34.6, lng: -58.4 });
       assert.equal((await call(b.token, 'GET', `/cercanos?q=${word}&lat=-34.6&lng=-58.4`)).length, 1);
     });
