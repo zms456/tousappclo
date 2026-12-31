@@ -1,0 +1,110 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+enum Plan { GRATIS STARTER PREMIUM }
+enum OrderStatus { PENDIENTE EN_PROCESO ENTREGADO CANCELADO }
+enum AppointmentStatus { AGENDADO TERMINADO CANCELADO NO_ASISTIO }
+enum PromotionStatus { PENDIENTE ACTIVO VENCIDO CANCELADO RECHAZADO }
+
+model User {
+  id              String    @id @default(cuid())
+  phone           String    @unique
+  email           String    @unique
+  passwordHash    String
+  phoneVerifiedAt DateTime?
+  emailVerifiedAt DateTime?
+  isAdmin         Boolean   @default(false)
+  sessions        Session[]
+  codes           OtpCode[]
+  business        Business?
+}
+model Business {
+  id       String   @id @default(cuid())
+  ownerId  String   @unique
+  owner    User     @relation(fields: [ownerId], references: [id])
+  name     String
+  category String
+  slug     String   @unique
+  plan     Plan     @default(GRATIS)
+  branches Branch[]
+  products Product[]
+}
+model Branch {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  address    String
+  city       String
+  location   Unsupported("geography(Point,4326)")?
+}
+model Product {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id])
+  name       String
+  price      Decimal  @db.Decimal(12, 2)
+  isService  Boolean  @default(false)
+}
+model Order {
+  id         String      @id @default(cuid())
+  buyerId    String
+  businessId String
+  status     OrderStatus @default(PENDIENTE)
+  total      Decimal     @db.Decimal(12, 2)
+  createdAt  DateTime    @default(now())
+}
+model Appointment {
+  id         String            @id @default(cuid())
+  buyerId    String
+  businessId String
+  productId  String
+  startsAt   DateTime
+  status     AppointmentStatus @default(AGENDADO)
+}
+model Coupon {
+  id         String   @id @default(cuid())
+  businessId String
+  percent    Int
+  expiresAt  DateTime
+}
+model CouponUse {
+  couponId String
+  userId   String
+  @@id([couponId, userId])
+}
+model Promotion {
+  id         String          @id @default(cuid())
+  businessId String
+  productId  String?
+  branchId   String?
+  days       Int
+  amount     Int
+  status     PromotionStatus @default(PENDIENTE)
+}
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  createdAt DateTime @default(now())
+}
+enum Channel { SMS EMAIL RESET }
+model Session {
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+model OtpCode {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   Channel
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  sentAt    DateTime @default(now())
+  @@id([userId, channel])
+}
