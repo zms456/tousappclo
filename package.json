@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "start": "tsx api/src/index.ts",
-    "test": "tsx --test api/src/rules.test.ts",
+    "test": "tsx --test api/src/rules.test.ts api/src/csv.test.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {

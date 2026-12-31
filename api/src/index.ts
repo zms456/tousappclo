@@ -1,6 +1,7 @@
 import express from 'express';
 import { z, ZodError } from 'zod';
 import { auth } from './auth';
+import { catalog } from './catalog';
 import { promotionPrice } from '../../shared/rules';
 
 const app = express();
@@ -12,6 +13,7 @@ app.post('/api/destacados/cotizacion', (req, res) => {
   res.json({ amount: promotionPrice(body.data.days), currency: 'ARS' });
 });
 app.use('/api/auth', auth);
+app.use('/api', catalog);
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (err instanceof ZodError) return void res.status(400).json({ error: 'Datos inválidos' });
   if ((err as { code?: string }).code === 'P2002') return void res.status(409).json({ error: 'Ese dato ya está en uso' });
