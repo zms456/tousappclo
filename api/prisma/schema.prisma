@@ -155,3 +155,28 @@ model Review {
   createdAt  DateTime @default(now())
   @@unique([userId, businessId])
 }
+model Contact {
+  userId    String
+  contactId String
+  @@id([userId, contactId])
+}
+model Block {
+  userId    String
+  blockedId String
+  @@id([userId, blockedId])
+}
+model Report {
+  id         String   @id @default(cuid())
+  reporterId String
+  reportedId String
+  reason     String
+  createdAt  DateTime @default(now())
+}
+model Message {
+  id        String   @id @default(cuid())
+  fromId    String
+  toId      String
+  body      String
+  createdAt DateTime @default(now())
+  @@index([fromId, toId, createdAt])
+}

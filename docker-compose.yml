@@ -10,6 +10,7 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://tousapp:${POSTGRES_PASSWORD}@db:5432/tousapp
+      MESSAGE_KEY: "${MESSAGE_KEY:-}"
       OTP_DEV: "${OTP_DEV:-0}"
     depends_on:
       db: { condition: service_healthy }

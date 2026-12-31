@@ -43,7 +43,7 @@ sales.post('/pedidos', session, h(async (req, res) => {
     return p ? [{ productId: p.id, name: p.name, price: Number(p.price), qty: i.qty }] : [];
   });
   const businessId = products[0]?.businessId;
-  if (!businessId || items.length !== b.items.length || products.some((p: { businessId: string }) => p.businessId !== businessId)) return fail(res, 400, 'Elegí productos de un solo comercio');
+  if (!businessId || items.length !== b.items.length || products.some((p: { businessId: string }) => p.businessId !== businessId)) return fail(res, 400, 'Revisá los productos: tienen que existir, no ser servicios y ser de un mismo comercio');
   if (businessId === mine(res)) return fail(res, 400, 'No podés comprar en tu propio comercio');
   const userId: string = res.locals.user.id;
   const coupon = await findCoupon(b.couponId, businessId, userId);

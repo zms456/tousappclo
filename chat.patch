@@ -1,0 +1,222 @@
+diff --git a/.env.example b/.env.example
+index c42070b..907cdb0 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,3 +1,5 @@
+ POSTGRES_PASSWORD=cambiar
+ DOMAIN=localhost
+-OTP_DEV=1
+\ No newline at end of file
++OTP_DEV=1
++# openssl rand -base64 32
++MESSAGE_KEY=
+diff --git a/api/prisma/schema.prisma b/api/prisma/schema.prisma
+index a2d6682..8778020 100644
+--- a/api/prisma/schema.prisma
++++ b/api/prisma/schema.prisma
+@@ -155,3 +155,28 @@ model Review {
+   createdAt  DateTime @default(now())
+   @@unique([userId, businessId])
+ }
++model Contact {
++  userId    String
++  contactId String
++  @@id([userId, contactId])
++}
++model Block {
++  userId    String
++  blockedId String
++  @@id([userId, blockedId])
++}
++model Report {
++  id         String   @id @default(cuid())
++  reporterId String
++  reportedId String
++  reason     String
++  createdAt  DateTime @default(now())
++}
++model Message {
++  id        String   @id @default(cuid())
++  fromId    String
++  toId      String
++  body      String
++  createdAt DateTime @default(now())
++  @@index([fromId, toId, createdAt])
++}
+diff --git a/api/src/chat.ts b/api/src/chat.ts
+new file mode 100644
+index 0000000..ef93d85
+--- /dev/null
++++ b/api/src/chat.ts
+@@ -0,0 +1,71 @@
++import { Router, Request, Response, RequestHandler } from 'express';
++import { z } from 'zod';
++import { db, session } from './auth';
++import { encrypt, decrypt } from './cipher';
++
++export const chat = Router();
++
++const h = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
++  (req, res, next) => { fn(req, res).catch(next); };
++const fail = (res: Response, status: number, error: string) => res.status(status).json({ error });
++const id = z.string().min(1).max(40);
++
++const blocked = (a: string, b: string) =>
++  db.block.count({ where: { OR: [{ userId: a, blockedId: b }, { userId: b, blockedId: a }] } });
++
++// Compara los números y no guarda los de personas sin cuenta.
++chat.post('/contactos/sincronizar', session, h(async (req, res) => {
++  const { phones } = z.object({ phones: z.array(z.string().regex(/^\+\d{8,15}$/)).max(1000) }).parse(req.body);
++  const me: string = res.locals.user.id;
++  const blocks: { userId: string; blockedId: string }[] = await db.block.findMany({ where: { OR: [{ userId: me }, { blockedId: me }] } });
++  const hidden = new Set(blocks.flatMap((b) => [b.userId, b.blockedId]));
++  const found: { id: string; phone: string; business: { name: string; slug: string } | null }[] = await db.user.findMany({
++    where: { phone: { in: phones }, id: { not: me }, phoneVerifiedAt: { not: null } },
++    select: { id: true, phone: true, business: { select: { name: true, slug: true } } },
++  });
++  const visible = found.filter((u) => !hidden.has(u.id));
++  await db.$transaction([
++    db.contact.deleteMany({ where: { userId: me } }),
++    db.contact.createMany({ data: visible.map((u) => ({ userId: me, contactId: u.id })) }),
++  ]);
++  res.json(visible);
++}));
++
++chat.post('/mensajes', session, h(async (req, res) => {
++  const b = z.object({ to: id.optional(), slug: z.string().max(40).optional(), text: z.string().trim().min(1).max(2000) })
++    .refine((v) => !v.to !== !v.slug).parse(req.body);
++  const me: string = res.locals.user.id;
++  const to = b.to ?? (await db.business.findUnique({ where: { slug: b.slug } }))?.ownerId;
++  if (!to || to === me || (await blocked(me, to))) return fail(res, 403, 'No podés escribir a este usuario');
++  const allowed = (await db.business.count({ where: { ownerId: to } }))
++    || (await db.contact.count({ where: { userId: me, contactId: to } }))
++    || (await db.message.count({ where: { fromId: to, toId: me } }));
++  if (!allowed) return fail(res, 403, 'No podés escribir a este usuario');
++  const msg = await db.message.create({ data: { fromId: me, toId: to, body: encrypt(b.text, `${me}:${to}`) } });
++  res.status(201).json({ id: msg.id, to });
++}));
++
++chat.get('/mensajes/:userId', session, h(async (req, res) => {
++  const me: string = res.locals.user.id;
++  const other = id.parse(req.params.userId);
++  const rows: { id: string; fromId: string; toId: string; body: string; createdAt: Date }[] = await db.message.findMany({
++    where: { OR: [{ fromId: me, toId: other }, { fromId: other, toId: me }] },
++    orderBy: { createdAt: 'desc' }, take: 100,
++  });
++  res.json(rows.reverse().map((m) => ({ id: m.id, from: m.fromId, text: decrypt(m.body, `${m.fromId}:${m.toId}`), createdAt: m.createdAt })));
++}));
++
++chat.post('/bloqueos', session, h(async (req, res) => {
++  const { userId } = z.object({ userId: id }).parse(req.body);
++  const me: string = res.locals.user.id;
++  await db.block.upsert({ where: { userId_blockedId: { userId: me, blockedId: userId } }, create: { userId: me, blockedId: userId }, update: {} });
++  await db.contact.deleteMany({ where: { OR: [{ userId: me, contactId: userId }, { userId, contactId: me }] } });
++  res.json({ ok: true });
++}));
++
++chat.post('/reportes', session, h(async (req, res) => {
++  const b = z.object({ userId: id, reason: z.string().trim().min(3).max(500) }).parse(req.body);
++  if (!(await db.user.count({ where: { id: b.userId } }))) return fail(res, 404, 'Usuario no encontrado');
++  await db.report.create({ data: { reporterId: res.locals.user.id, reportedId: b.userId, reason: b.reason } });
++  res.status(201).json({ ok: true });
++}));
+diff --git a/api/src/cipher.test.ts b/api/src/cipher.test.ts
+new file mode 100644
+index 0000000..6e80fe5
+--- /dev/null
++++ b/api/src/cipher.test.ts
+@@ -0,0 +1,11 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { randomBytes } from 'node:crypto';
++import { encrypt, decrypt } from './cipher';
++
++test('cifrado de mensajes', () => {
++  process.env.MESSAGE_KEY = randomBytes(32).toString('base64');
++  const stored = encrypt('hola', 'a:b');
++  assert.equal(decrypt(stored, 'a:b'), 'hola');
++  assert.throws(() => decrypt(stored, 'b:a'));
++});
+diff --git a/api/src/cipher.ts b/api/src/cipher.ts
+new file mode 100644
+index 0000000..b3280fe
+--- /dev/null
++++ b/api/src/cipher.ts
+@@ -0,0 +1,19 @@
++import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
++
++function key() {
++  const k = Buffer.from(process.env.MESSAGE_KEY ?? '', 'base64');
++  if (k.length !== 32) throw new Error('Falta MESSAGE_KEY de 32 bytes');
++  return k;
++}
++export function encrypt(text: string, context: string) {
++  const iv = randomBytes(12);
++  const c = createCipheriv('aes-256-gcm', key(), iv).setAAD(Buffer.from(context));
++  const data = Buffer.concat([c.update(text, 'utf8'), c.final()]);
++  return Buffer.concat([iv, c.getAuthTag(), data]).toString('base64');
++}
++export function decrypt(stored: string, context: string) {
++  const raw = Buffer.from(stored, 'base64');
++  const d = createDecipheriv('aes-256-gcm', key(), raw.subarray(0, 12), { authTagLength: 16 }).setAAD(Buffer.from(context));
++  d.setAuthTag(raw.subarray(12, 28));
++  return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
++}
+diff --git a/api/src/index.ts b/api/src/index.ts
+index ebe585d..52b4e02 100644
+--- a/api/src/index.ts
++++ b/api/src/index.ts
+@@ -3,6 +3,7 @@ import { z, ZodError } from 'zod';
+ import { auth } from './auth';
+ import { catalog } from './catalog';
+ import { sales } from './sales';
++import { chat } from './chat';
+ import { promotionPrice } from '../../shared/rules';
+ 
+ const app = express();
+@@ -16,6 +17,7 @@ app.post('/api/destacados/cotizacion', (req, res) => {
+ app.use('/api/auth', auth);
+ app.use('/api', catalog);
+ app.use('/api', sales);
++app.use('/api', chat);
+ app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+   if (err instanceof ZodError) return void res.status(400).json({ error: 'Datos inválidos' });
+   if ((err as { code?: string }).code === 'P2002') return void res.status(409).json({ error: 'Ese dato ya está en uso' });
+diff --git a/api/src/sales.ts b/api/src/sales.ts
+index 0698dd2..6459fc7 100644
+--- a/api/src/sales.ts
++++ b/api/src/sales.ts
+@@ -43,7 +43,7 @@ sales.post('/pedidos', session, h(async (req, res) => {
+     return p ? [{ productId: p.id, name: p.name, price: Number(p.price), qty: i.qty }] : [];
+   });
+   const businessId = products[0]?.businessId;
+-  if (!businessId || items.length !== b.items.length || products.some((p: { businessId: string }) => p.businessId !== businessId)) return fail(res, 400, 'Elegí productos de un solo comercio');
++  if (!businessId || items.length !== b.items.length || products.some((p: { businessId: string }) => p.businessId !== businessId)) return fail(res, 400, 'Revisá los productos: tienen que existir, no ser servicios y ser de un mismo comercio');
+   if (businessId === mine(res)) return fail(res, 400, 'No podés comprar en tu propio comercio');
+   const userId: string = res.locals.user.id;
+   const coupon = await findCoupon(b.couponId, businessId, userId);
+diff --git a/docker-compose.yml b/docker-compose.yml
+index c63bc65..af4100f 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -10,6 +10,7 @@ services:
+     restart: unless-stopped
+     environment:
+       DATABASE_URL: postgresql://tousapp:${POSTGRES_PASSWORD}@db:5432/tousapp
++      MESSAGE_KEY: "${MESSAGE_KEY:-}"
+       OTP_DEV: "${OTP_DEV:-0}"
+     depends_on:
+       db: { condition: service_healthy }
+diff --git a/package.json b/package.json
+index 8ac939e..6badd1b 100644
+--- a/package.json
++++ b/package.json
+@@ -3,7 +3,7 @@
+   "private": true,
+   "scripts": {
+     "start": "tsx api/src/index.ts",
+-    "test": "tsx --test api/src/rules.test.ts api/src/csv.test.ts",
++    "test": "tsx --test api/src/rules.test.ts api/src/csv.test.ts api/src/cipher.test.ts",
+     "check": "tsc --noEmit"
+   },
+   "dependencies": {
