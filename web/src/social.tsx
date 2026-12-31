@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from './api';
+import { io } from 'socket.io-client';
 
 export function Chat({ slug }: { slug: string }) {
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
@@ -10,15 +11,15 @@ export function Chat({ slug }: { slug: string }) {
   const show = (e: Error) => setError(e.message);
   const loadPeople = () => api('/conversaciones').then(setPeople).catch(show);
   useEffect(() => { loadPeople(); }, []);
-  // Consulta cada 4 segundos hasta sumar Socket.IO
   useEffect(() => {
     setMessages([]);
-    if (!to) return;
     let active = true;
-    const load = () => api(`/mensajes/${to}`).then((m) => { if (active) setMessages(m); }).catch(show);
+    const load = () => { if (to) api(`/mensajes/${to}`).then((m) => { if (active) setMessages(m); }).catch(show); };
     load();
-    const timer = setInterval(load, 4000);
-    return () => { active = false; clearInterval(timer); };
+    const socket = io({ path: '/api/socket.io', auth: { token: localStorage.getItem('token') } });
+    socket.on('connect', load); // al reconectar trae lo que llegó mientras tanto
+    socket.on('mensaje', ({ from }: { from: string }) => { if (from === to) load(); else loadPeople(); });
+    return () => { active = false; socket.close(); };
   }, [to]);
   const send = async (e: FormEvent) => {
     e.preventDefault();

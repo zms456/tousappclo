@@ -3,19 +3,21 @@
   "private": true,
   "scripts": {
     "start": "tsx api/src/index.ts",
-    "test": "tsx --test api/src/rules.test.ts api/src/csv.test.ts api/src/cipher.test.ts api/src/limits.test.ts",
+    "test": "tsx --test api/src/rules.test.ts api/src/csv.test.ts api/src/cipher.test.ts api/src/limits.test.ts api/src/realtime.test.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",
     "express": "4.21.2",
     "prisma": "5.22.0",
+    "socket.io": "4.8.1",
     "tsx": "4.20.6",
     "zod": "3.23.8"
   },
   "devDependencies": {
     "@types/express": "4.17.21",
     "@types/node": "22.10.0",
+    "socket.io-client": "4.8.1",
     "typescript": "5.6.3"
   }
 }

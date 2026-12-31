@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { closeSession, closeUser } from './realtime';
 import { sha256, newToken, newCode, hashPassword, checkPassword } from './security';
 
 export const db = new PrismaClient();
@@ -100,6 +101,7 @@ auth.post('/clave', h(async (req, res) => {
   if (!user || !(await consume(user.id, 'RESET', b.code))) return res.status(400).json({ error: 'Código inválido o vencido' });
   await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(b.password) } });
   await db.session.deleteMany({ where: { userId: user.id } });
+  closeUser(user.id);
   res.json({ ok: true });
 }));
 
@@ -109,6 +111,7 @@ auth.get('/yo', session, h(async (_req, res) => {
 
 auth.post('/salir', session, h(async (_req, res) => {
   await db.session.delete({ where: { tokenHash: res.locals.tokenHash } });
+  closeSession(res.locals.tokenHash);
   res.json({ ok: true });
 }));
 

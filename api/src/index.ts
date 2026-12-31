@@ -1,6 +1,8 @@
 import express from 'express';
 import { z, ZodError } from 'zod';
-import { auth } from './auth';
+import { auth, db } from './auth';
+import { sha256 } from './security';
+import { startRealtime } from './realtime';
 import { catalog } from './catalog';
 import { sales } from './sales';
 import { chat } from './chat';
@@ -37,4 +39,8 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   res.status(500).json({ error: 'Error interno' });
 });
 setInterval(() => applyDowngrades().catch(() => console.error('Falló una baja de plan')), 60_000);
-app.listen(3000);
+const server = app.listen(3000);
+startRealtime(server, async (token) => {
+  const s = await db.session.findUnique({ where: { tokenHash: sha256(token) } });
+  return s ? { userId: s.userId, sessionId: s.tokenHash } : null;
+});

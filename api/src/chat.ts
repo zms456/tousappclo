@@ -2,6 +2,7 @@ import { Router, Request, Response, RequestHandler } from 'express';
 import { z } from 'zod';
 import { db, session } from './auth';
 import { encrypt, decrypt } from './cipher';
+import { notify } from './realtime';
 
 export const chat = Router();
 
@@ -42,6 +43,7 @@ chat.post('/mensajes', session, h(async (req, res) => {
     || (await db.message.count({ where: { fromId: to, toId: me } }));
   if (!allowed) return fail(res, 403, 'No podés escribir a este usuario');
   const msg = await db.message.create({ data: { fromId: me, toId: to, body: encrypt(b.text, `${me}:${to}`) } });
+  notify(to, me);
   res.status(201).json({ id: msg.id, to });
 }));
 
