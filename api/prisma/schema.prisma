@@ -5,10 +5,30 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
-enum Plan { GRATIS STARTER PREMIUM }
-enum OrderStatus { PENDIENTE EN_PROCESO ENTREGADO CANCELADO }
-enum AppointmentStatus { AGENDADO TERMINADO CANCELADO NO_ASISTIO }
-enum PromotionStatus { PENDIENTE ACTIVO VENCIDO CANCELADO RECHAZADO }
+enum Plan {
+  GRATIS
+  STARTER
+  PREMIUM
+}
+enum OrderStatus {
+  PENDIENTE
+  EN_PROCESO
+  ENTREGADO
+  CANCELADO
+}
+enum AppointmentStatus {
+  AGENDADO
+  TERMINADO
+  CANCELADO
+  NO_ASISTIO
+}
+enum PromotionStatus {
+  PENDIENTE
+  ACTIVO
+  VENCIDO
+  CANCELADO
+  RECHAZADO
+}
 
 model User {
   id              String    @id @default(cuid())
@@ -91,7 +111,11 @@ model AuditLog {
   action    String
   createdAt DateTime @default(now())
 }
-enum Channel { SMS EMAIL RESET }
+enum Channel {
+  SMS
+  EMAIL
+  RESET
+}
 model Session {
   tokenHash String   @id
   userId    String
